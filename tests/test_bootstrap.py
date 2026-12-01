@@ -1,4 +1,7 @@
+import shutil
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
@@ -153,6 +156,51 @@ def test_edge_cases(temp_cfg, monkeypatch):
         runez.delete("test-programs/wget", logger=None)
         with pytest.raises(runez.system.AbortException, match="No `curl` nor `wget`"):
             bstrap.download(Path("test"), "test")
+
+
+def test_download_retries_expired_redirect(tmp_path, monkeypatch):
+    curl = shutil.which("curl")
+    if not curl:
+        pytest.skip("curl is required to exercise download retries")
+
+    monkeypatch.setattr(bstrap, "DRYRUN", False)
+    monkeypatch.setattr(bstrap, "which", lambda name: curl if name == "curl" else None)
+    requests = []
+    payload = b"#!/bin/sh\necho downloaded\n"
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            if self.path == "/uv-installer.sh":
+                attempt = requests.count("/uv-installer.sh")
+                self.send_response(302)
+                self.send_header("Location", f"/signed/{attempt}")
+                self.end_headers()
+            elif self.path in ("/signed/1", "/signed/2"):
+                # urllib fails first, then curl must retry the original URL after another 618.
+                self.send_response(618)
+                self.end_headers()
+                self.wfile.write(b"jwt:expired")
+            else:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(payload)
+
+        def log_message(self, *_):
+            pass
+
+    target = tmp_path / "uv-installer.sh"
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            bstrap.download(target, f"http://127.0.0.1:{server.server_port}/uv-installer.sh")
+        finally:
+            server.shutdown()
+            thread.join()
+
+    assert target.read_bytes() == payload
+    assert requests == ["/uv-installer.sh", "/signed/1", "/uv-installer.sh", "/signed/2", "/uv-installer.sh", "/signed/3"]
 
 
 def test_pip_conf(temp_cfg, logged):
