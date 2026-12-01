@@ -186,7 +186,7 @@ def test_download_retries_expired_redirect(tmp_path, monkeypatch):
                 self.end_headers()
                 self.wfile.write(payload)
 
-        def log_message(self, *_):
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
     target = tmp_path / "uv-installer.sh"

@@ -38,7 +38,7 @@ KNOWN_ENTRYPOINTS = {PICKLEY: (PICKLEY,), "tox": ("tox",), "tox-uv": ("tox",), "
 class _Reporter:
     @staticmethod
     def abort(message) -> "NoReturn":
-        sys.exit(f"--------\n\n{message}\n\n--------")
+        raise SystemExit(f"--------\n\n{message}\n\n--------")
 
     @staticmethod
     def trace(message):
