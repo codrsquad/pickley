@@ -38,7 +38,7 @@ KNOWN_ENTRYPOINTS = {PICKLEY: (PICKLEY,), "tox": ("tox",), "tox-uv": ("tox",), "
 class _Reporter:
     @staticmethod
     def abort(message) -> "NoReturn":
-        sys.exit(f"--------\n\n{message}\n\n--------")
+        raise SystemExit(f"--------\n\n{message}\n\n--------")
 
     @staticmethod
     def trace(message):
@@ -255,7 +255,13 @@ def clean_env_vars(keys=("__PYVENV_LAUNCHER__", "CLICOLOR_FORCE", "PYTHONPATH"))
 def curl_download(target, url, dryrun=None):
     curl = which("curl")
     if curl:
-        return run_program(curl, "-fsSL", "-o", target, url, dryrun=dryrun)
+        args = ["-fsSL", "--retry", "3", "--retry-delay", "2"]
+        # --retry-all-errors only available on 7.71+, so try first
+        if run_program(curl, "--retry-all-errors", "--version", fatal=False, dryrun=dryrun) is not None:
+            # Retry nonstandard HTTP errors like GitHub's 618, obtaining a fresh signed redirect each time.
+            args.append("--retry-all-errors")
+
+        return run_program(curl, *args, "-o", target, url, dryrun=dryrun)
 
     wget = which("wget")
     if wget:
